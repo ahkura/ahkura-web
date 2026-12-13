@@ -42,6 +42,15 @@ jobs:
             URL=""
           fi
           echo "window.AHKURA_ASISTENTE_URL = \"${URL}\";" > site/assets/config.js
+          echo "ASISTENTE_URL=${URL}" >> "$GITHUB_ENV"
+
+      - name: Prueba del asistente IA
+        if: env.ASISTENTE_URL != ''
+        run: |
+          sleep 5
+          R=$(curl -sS -m 30 -X POST "$ASISTENTE_URL" -H "content-type: application/json" -H "origin: https://www.ahkura.com" \
+            -d '{"mensajes":[{"rol":"usuario","texto":"Hola, ¿qué servicios ofrecen? Responde en una sola oración."}]}')
+          echo "::notice title=Asistente IA::$(echo "$R" | jq -r .respuesta | tr '\n' ' ' | cut -c1-300)"
 
       - name: Versionar CSS/JS (evita cache viejo en navegadores)
         run: |
