@@ -51,3 +51,49 @@ function draw() {
 }
 addEventListener("resize", resize);
 resize(); draw();
+
+// Demo de conversación con asistente IA
+const chat = document.getElementById("chat");
+const guion = [
+  ["u", "Hola, ¿tienen mesa para 4 este sábado a las 8?"],
+  ["b", "¡Hola! Sí, el sábado a las 8:00 pm tengo disponible terraza o interior. ¿Cuál prefieres?"],
+  ["u", "Terraza 🙌"],
+  ["b", "Listo ✅ Mesa para 4 en terraza, sábado 8:00 pm. ¿A nombre de quién?"],
+  ["u", "Mariana López"],
+  ["b", "Confirmado, Mariana. Te mandé recordatorio y ubicación. ¡Los esperamos! 🍽️"]
+];
+function burbuja(q, t) {
+  const d = document.createElement("div");
+  d.className = "msg " + q;
+  d.innerHTML = (q === "b" ? "<small>Asistente IA</small>" : "") + t;
+  chat.appendChild(d);
+  while (chat.children.length > 7) chat.removeChild(chat.firstChild);
+}
+async function correrDemo() {
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  while (true) {
+    chat.innerHTML = "";
+    for (const [q, t] of guion) {
+      if (q === "b") {
+        const ty = document.createElement("div");
+        ty.className = "typing"; ty.innerHTML = "<i></i><i></i><i></i>";
+        chat.appendChild(ty); await esperar(1100); ty.remove();
+      } else { await esperar(900); }
+      burbuja(q, t);
+      await esperar(700);
+    }
+    await esperar(4000);
+  }
+}
+if (chat) {
+  if (reduce) guion.forEach(([q, t]) => burbuja(q, t));
+  else new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { correrDemo(); o.disconnect(); } }).observe(chat);
+}
+
+// Tiempo real de carga de esta página
+addEventListener("load", () => {
+  const nav = performance.getEntriesByType("navigation")[0];
+  const ms = nav ? Math.round(nav.loadEventStart || nav.domContentLoadedEventEnd) : 0;
+  const el = document.getElementById("lt");
+  if (el) el.textContent = ms ? `cargó en ${(ms / 1000).toFixed(2)} s` : "en tu navegador";
+});
