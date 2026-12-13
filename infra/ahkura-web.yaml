@@ -8,10 +8,13 @@ Parameters:
   DomainName:
     Type: String
     Default: ahkura.com
-  HostedZoneId:
+  CanonicalHost:
     Type: String
-    Default: ""
-    Description: ID de la zona de Route 53 de ahkura.com. Vacio = DNS externo (validacion manual).
+    Default: www.ahkura.com
+    Description: Host principal del sitio; los demas redirigen aqui (GoDaddy no permite apex -> CloudFront).
+  CertificateArn:
+    Type: String
+    Description: ARN del certificado ACM (us-east-1) ya validado para ahkura.com y www.ahkura.com
   GitHubRepo:
     Type: String
     Default: ahkura/ahkura-web
@@ -25,7 +28,6 @@ Parameters:
     Description: "false si la cuenta ya tiene el proveedor token.actions.githubusercontent.com"
 
 Conditions:
-  HasZone: !Not [!Equals [!Ref HostedZoneId, ""]]
   MakeOIDC: !Equals [!Ref CreateOIDCProvider, "true"]
 
 Resources:
@@ -49,19 +51,7 @@ Resources:
         Rules:
           - Id: limpiar-versiones-viejas
             Status: Enabled
-            NoncurrentVersionExpiration: { NoncurrentDays: 60 }
-
-  Certificate:
-    Type: AWS::CertificateManager::Certificate
-    Properties:
-      DomainName: !Ref DomainName
-      SubjectAlternativeNames: [!Sub "www.${DomainName}"]
-      ValidationMethod: DNS
-      DomainValidationOptions: !If
-        - HasZone
-        - - { DomainName: !Ref DomainName, HostedZoneId: !Ref HostedZoneId }
-          - { DomainName: !Sub "www.${DomainName}", HostedZoneId: !Ref HostedZoneId }
-        - !Ref AWS::NoValue
+            NoncurrentVersionExpiration: { NoncurrentDays: 30 }
 
   OAC:
     Type: AWS::CloudFront::OriginAccessControl
@@ -72,22 +62,22 @@ Resources:
         SigningBehavior: always
         SigningProtocol: sigv4
 
-  # www -> apex y /carpeta/ -> /carpeta/index.html
+  # otro host -> host canonico y /carpeta/ -> /carpeta/index.html
   RewriteFunction:
     Type: AWS::CloudFront::Function
     Properties:
       Name: !Sub "${AWS::StackName}-rewrite"
       AutoPublish: true
       FunctionConfig:
-        Comment: www redirect + index.html
+        Comment: host canonico + index.html
         Runtime: cloudfront-js-2.0
       FunctionCode: !Sub |
         function handler(event) {
           var req = event.request;
           var host = req.headers.host ? req.headers.host.value : "";
-          if (host.indexOf("www.") === 0) {
+          if (host !== "${CanonicalHost}") {
             return { statusCode: 301, statusDescription: "Moved Permanently",
-              headers: { location: { value: "https://${DomainName}" + req.uri } } };
+              headers: { location: { value: "https://${CanonicalHost}" + req.uri } } };
           }
           if (req.uri.endsWith("/")) { req.uri += "index.html"; }
           else if (req.uri.indexOf(".") === -1) { req.uri += "/index.html"; }
@@ -117,7 +107,7 @@ Resources:
         IPV6Enabled: true
         PriceClass: PriceClass_100
         ViewerCertificate:
-          AcmCertificateArn: !Ref Certificate
+          AcmCertificateArn: !Ref CertificateArn
           SslSupportMethod: sni-only
           MinimumProtocolVersion: TLSv1.2_2021
         Origins:
@@ -153,25 +143,6 @@ Resources:
             Condition:
               StringEquals:
                 AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
-
-  DnsApex:
-    Type: AWS::Route53::RecordSetGroup
-    Condition: HasZone
-    Properties:
-      HostedZoneId: !Ref HostedZoneId
-      RecordSets:
-        - Name: !Ref DomainName
-          Type: A
-          AliasTarget: { DNSName: !GetAtt Distribution.DomainName, HostedZoneId: Z2FDTNDATAQYW2 }
-        - Name: !Ref DomainName
-          Type: AAAA
-          AliasTarget: { DNSName: !GetAtt Distribution.DomainName, HostedZoneId: Z2FDTNDATAQYW2 }
-        - Name: !Sub "www.${DomainName}"
-          Type: A
-          AliasTarget: { DNSName: !GetAtt Distribution.DomainName, HostedZoneId: Z2FDTNDATAQYW2 }
-        - Name: !Sub "www.${DomainName}"
-          Type: AAAA
-          AliasTarget: { DNSName: !GetAtt Distribution.DomainName, HostedZoneId: Z2FDTNDATAQYW2 }
 
   GitHubOIDC:
     Type: AWS::IAM::OIDCProvider

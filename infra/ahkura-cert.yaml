@@ -1,0 +1,21 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Ahkura - certificado SSL (ACM) para ahkura.com y www.ahkura.com, validado por DNS en GoDaddy.
+  Desplegar en us-east-1. El stack queda "en progreso" hasta que se crean los CNAME en GoDaddy.
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: ahkura.com
+
+Resources:
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      SubjectAlternativeNames: [!Sub "www.${DomainName}"]
+      ValidationMethod: DNS
+
+Outputs:
+  CertificateArn:
+    Value: !Ref Certificate

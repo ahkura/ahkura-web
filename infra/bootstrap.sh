@@ -1,39 +1,72 @@
 #!/usr/bin/env bash
-# Crea (o actualiza) toda la infraestructura de ahkura.com en la cuenta AWS
-# en la que estes conectado. Pensado para correr UNA vez en AWS CloudShell
-# de tu cuenta personal (Hugo). Despues, todo se publica solo con git push.
+# Crea (o actualiza) la infraestructura de ahkura.com en la cuenta AWShugo.
+# DNS en GoDaddy. Correr en AWS CloudShell (us-east-1):
 #
 #   git clone https://github.com/ahkura/ahkura-web.git && cd ahkura-web
 #   bash infra/bootstrap.sh
+#
+# Se puede volver a correr cuantas veces quieras: reutiliza lo que ya existe.
 set -euo pipefail
 
 DOMAIN="${DOMAIN:-ahkura.com}"
+WWW="www.${DOMAIN}"
 REPO="${REPO:-ahkura/ahkura-web}"
 STACK="${STACK:-ahkura-web}"
-EXPECTED_ACCOUNT="${EXPECTED_ACCOUNT:-846787856345}"   # cuenta personal AWshugo
-REGION="us-east-1"   # obligatorio para el certificado de CloudFront
-export AWS_DEFAULT_REGION="$REGION"
+EXPECTED_ACCOUNT="${EXPECTED_ACCOUNT:-846787856345}"   # cuenta personal AWShugo
+export AWS_DEFAULT_REGION="us-east-1"                  # obligatorio para CloudFront
 
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-echo "Cuenta AWS: $ACCOUNT  |  dominio: $DOMAIN  |  repo: $REPO"
+echo "Cuenta AWS: $ACCOUNT  |  sitio: https://${WWW}  |  repo: $REPO"
 if [[ "$ACCOUNT" != "$EXPECTED_ACCOUNT" ]]; then
-  echo "ALTO: estas en la cuenta $ACCOUNT, pero ahkura.com va en $EXPECTED_ACCOUNT (AWshugo)."
+  echo "ALTO: estas en la cuenta $ACCOUNT, pero ahkura.com va en $EXPECTED_ACCOUNT (AWShugo)."
   echo "Cambia de cuenta en la consola y vuelve a abrir CloudShell."; exit 1
 fi
 
-# 1) Zona de Route 53 (si existe, el certificado y el DNS se hacen solos)
-ZONE=$(aws route53 list-hosted-zones-by-name --dns-name "$DOMAIN" \
-  --query "HostedZones[?Name=='${DOMAIN}.'] | [0].Id" --output text | sed 's#/hostedzone/##')
-[[ "$ZONE" == "None" ]] && ZONE=""
-if [[ -z "$ZONE" ]]; then
-  echo "AVISO: no hay zona de Route 53 para $DOMAIN en esta cuenta."
-  echo "El certificado quedara esperando validacion: CloudFormation mostrara los CNAME"
-  echo "en la consola de ACM (us-east-1) y tendras que crearlos en tu proveedor de DNS."
-else
-  echo "Zona Route 53: $ZONE"
+# ---------- 1) Certificado SSL gratuito (CloudFormation + ACM) ----------
+CSTACK="${STACK}-cert"
+cstatus() { aws cloudformation describe-stacks --stack-name "$CSTACK" \
+  --query "Stacks[0].StackStatus" --output text 2>/dev/null || echo NONE; }
+if [[ "$(cstatus)" == "NONE" ]]; then
+  aws cloudformation create-stack --stack-name "$CSTACK" \
+    --template-body "file://$(dirname "$0")/ahkura-cert.yaml" \
+    --parameters ParameterKey=DomainName,ParameterValue="$DOMAIN" >/dev/null
+  echo "Stack del certificado creado: $CSTACK"
 fi
+CERT=""
+for i in $(seq 1 30); do
+  CERT=$(aws cloudformation describe-stack-resource --stack-name "$CSTACK" \
+    --logical-resource-id Certificate --query StackResourceDetail.PhysicalResourceId \
+    --output text 2>/dev/null || true)
+  [[ "$CERT" == arn:* ]] && break; sleep 5
+done
+[[ "$CERT" == arn:* ]] || { echo "No se obtuvo el certificado; revisa el stack $CSTACK"; exit 1; }
+echo "Certificado: $CERT"
 
-# 2) Proveedor OIDC de GitHub (solo se crea si no existe)
+if [[ "$(cstatus)" != "CREATE_COMPLETE" ]]; then
+  sleep 10
+  echo
+  echo "=========== PASO EN GODADDY (1 de 2) ==========="
+  echo "GoDaddy > Mis productos > ahkura.com > DNS > Agregar registro nuevo"
+  echo "Crea estos registro(s) tipo CNAME (si salen dos iguales, crea solo uno):"
+  echo "  OJO: en 'Nombre' NO pongas '.ahkura.com.' al final; GoDaddy lo agrega solo."
+  echo
+  aws acm describe-certificate --certificate-arn "$CERT" \
+    --query "Certificate.DomainValidationOptions[].ResourceRecord.[Name,Value]" --output text |
+    sort -u | while read -r n v; do
+      echo "  Tipo:   CNAME"
+      echo "  Nombre: ${n%.${DOMAIN}.}"
+      echo "  Valor:  ${v%.}"
+      echo "  TTL:    1 hora"
+      echo
+    done
+  echo "Esperando a que AWS valide el certificado (normalmente 5-30 min)..."
+  echo "(Si CloudShell se cierra, vuelve a correr el script: continua donde se quedo.)"
+  aws cloudformation wait stack-create-complete --stack-name "$CSTACK" || {
+    echo "Aun no valida. Revisa los CNAME en GoDaddy y vuelve a correr el script."; exit 1; }
+fi
+echo "Certificado VALIDADO."
+
+# ---------- 2) Proveedor OIDC de GitHub ----------
 if aws iam get-open-id-connect-provider \
      --open-id-connect-provider-arn "arn:aws:iam::${ACCOUNT}:oidc-provider/token.actions.githubusercontent.com" >/dev/null 2>&1; then
   OIDC=false; echo "Proveedor OIDC de GitHub: ya existe"
@@ -41,37 +74,39 @@ else
   OIDC=true;  echo "Proveedor OIDC de GitHub: se creara"
 fi
 
-# 3) Stack
+# ---------- 3) S3 + CloudFront + rol de despliegue ----------
+echo "Creando S3 + CloudFront (5-10 min)..."
 aws cloudformation deploy \
   --stack-name "$STACK" \
   --template-file "$(dirname "$0")/ahkura-web.yaml" \
   --capabilities CAPABILITY_NAMED_IAM \
   --no-fail-on-empty-changeset \
-  --parameter-overrides DomainName="$DOMAIN" HostedZoneId="$ZONE" \
-      GitHubRepo="$REPO" CreateOIDCProvider="$OIDC"
+  --parameter-overrides DomainName="$DOMAIN" CanonicalHost="$WWW" \
+      CertificateArn="$CERT" GitHubRepo="$REPO" CreateOIDCProvider="$OIDC"
 
 out() { aws cloudformation describe-stacks --stack-name "$STACK" \
   --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
-
 BUCKET=$(out BucketName); DIST=$(out DistributionId)
 ROLE=$(out DeployRoleArn); CF=$(out CloudFrontDomain)
 
 cat <<EOF
 
-==================== LISTO ====================
-Pon estas 3 VARIABLES en GitHub:
-  github.com/${REPO}/settings/variables/actions
+=========== PASO EN GODADDY (2 de 2) ===========
+DNS de ahkura.com:
+  Tipo: CNAME   Nombre: www   Valor: ${CF}   TTL: 1 hora
+  (si ya existe un CNAME 'www', EDITALO con este valor)
+
+Reenvio del dominio raiz (GoDaddy > ahkura.com > DNS > Reenvio / Forwarding):
+  Reenviar ahkura.com  ->  https://${WWW}
+  Tipo: Permanente (301)   |   Reenviar solo (sin enmascaramiento)
+
+=========== VARIABLES PARA GITHUB ===========
+github.com/${REPO}/settings/variables/actions  ->  New repository variable
 
   AWS_DEPLOY_ROLE_ARN         = ${ROLE}
   S3_BUCKET                   = ${BUCKET}
   CLOUDFRONT_DISTRIBUTION_ID  = ${DIST}
 
-(o con gh CLI:)
-  gh variable set AWS_DEPLOY_ROLE_ARN -R ${REPO} -b "${ROLE}"
-  gh variable set S3_BUCKET -R ${REPO} -b "${BUCKET}"
-  gh variable set CLOUDFRONT_DISTRIBUTION_ID -R ${REPO} -b "${DIST}"
-
-CloudFront: https://${CF}
+Luego: GitHub > Actions > 'Publicar ahkura.com' > Run workflow.
+Prueba directa (antes de que propague el DNS): https://${CF}
 EOF
-[[ -z "$ZONE" ]] && echo "DNS externo: apunta ${DOMAIN} y www.${DOMAIN} (ALIAS/CNAME) a ${CF}"
-echo "Luego: Actions > 'Publicar ahkura.com' > Run workflow (o cualquier git push a main)."
