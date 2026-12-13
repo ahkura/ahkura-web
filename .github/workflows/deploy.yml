@@ -1,4 +1,5 @@
 name: Publicar ahkura.com
+# Publica site/ en S3 + CloudFront (www.ahkura.com) en cada push a main
 
 on:
   push:

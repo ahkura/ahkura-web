@@ -126,5 +126,4 @@ github.com/${REPO}/settings/variables/actions  ->  New repository variable
   CLOUDFRONT_DISTRIBUTION_ID  = ${DIST}
 
 Luego: GitHub > Actions > 'Publicar ahkura.com' > Run workflow.
-Prueba directa (antes de que propague el DNS): https://${CF}
 EOF
