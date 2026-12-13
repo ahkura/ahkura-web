@@ -18,7 +18,7 @@ git push (main)  →  GitHub Actions  →  S3 privado  →  CloudFront (HTTPS)  
 | `.github/workflows/deploy.yml` | Publica automáticamente en cada push a `main`. |
 
 ## Puesta en marcha (una sola vez)
-1. Entra a la consola de AWS con tu cuenta personal **awhugo (846787856345)** → abre **CloudShell** (región N. Virginia `us-east-1`).
+1. Entra a la consola de AWS con tu cuenta personal **AWshugo (846787856345)** → abre **CloudShell** (región N. Virginia `us-east-1`).
 2. Ejecuta:
    ```bash
    git clone https://github.com/ahkura/ahkura-web.git && cd ahkura-web

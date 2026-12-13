@@ -10,14 +10,14 @@ set -euo pipefail
 DOMAIN="${DOMAIN:-ahkura.com}"
 REPO="${REPO:-ahkura/ahkura-web}"
 STACK="${STACK:-ahkura-web}"
-EXPECTED_ACCOUNT="${EXPECTED_ACCOUNT:-846787856345}"   # cuenta personal awhugo
+EXPECTED_ACCOUNT="${EXPECTED_ACCOUNT:-846787856345}"   # cuenta personal AWshugo
 REGION="us-east-1"   # obligatorio para el certificado de CloudFront
 export AWS_DEFAULT_REGION="$REGION"
 
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 echo "Cuenta AWS: $ACCOUNT  |  dominio: $DOMAIN  |  repo: $REPO"
 if [[ "$ACCOUNT" != "$EXPECTED_ACCOUNT" ]]; then
-  echo "ALTO: estas en la cuenta $ACCOUNT, pero ahkura.com va en $EXPECTED_ACCOUNT (awhugo)."
+  echo "ALTO: estas en la cuenta $ACCOUNT, pero ahkura.com va en $EXPECTED_ACCOUNT (AWshugo)."
   echo "Cambia de cuenta en la consola y vuelve a abrir CloudShell."; exit 1
 fi
 
