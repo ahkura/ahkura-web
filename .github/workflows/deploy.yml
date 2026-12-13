@@ -1,0 +1,49 @@
+name: Publicar ahkura.com
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # OIDC con AWS (sin llaves guardadas)
+  contents: read
+
+concurrency:
+  group: deploy-ahkura
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: produccion
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Credenciales AWS (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Subir assets con cache largo
+        run: |
+          aws s3 sync site/ "s3://${{ vars.S3_BUCKET }}/" --delete \
+            --exclude "*.html" --exclude "*.xml" --exclude "*.txt" --exclude "*.webmanifest" \
+            --cache-control "public,max-age=604800"
+
+      - name: Subir HTML sin cache
+        run: |
+          aws s3 sync site/ "s3://${{ vars.S3_BUCKET }}/" --delete \
+            --exclude "*" --include "*.html" --include "*.xml" --include "*.txt" --include "*.webmanifest" \
+            --cache-control "public,max-age=0,must-revalidate"
+
+      - name: Invalidar CloudFront
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*" \
+            --query 'Invalidation.Id' --output text
+
+      - name: Resumen
+        run: echo "Publicado en https://ahkura.com (commit ${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"
