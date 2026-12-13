@@ -10,12 +10,16 @@ set -euo pipefail
 DOMAIN="${DOMAIN:-ahkura.com}"
 REPO="${REPO:-ahkura/ahkura-web}"
 STACK="${STACK:-ahkura-web}"
+EXPECTED_ACCOUNT="${EXPECTED_ACCOUNT:-846787856345}"   # cuenta personal awhugo
 REGION="us-east-1"   # obligatorio para el certificado de CloudFront
 export AWS_DEFAULT_REGION="$REGION"
 
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 echo "Cuenta AWS: $ACCOUNT  |  dominio: $DOMAIN  |  repo: $REPO"
-read -r -p "Es tu cuenta personal correcta? (s/n) " ok; [[ "$ok" == "s" ]] || exit 1
+if [[ "$ACCOUNT" != "$EXPECTED_ACCOUNT" ]]; then
+  echo "ALTO: estas en la cuenta $ACCOUNT, pero ahkura.com va en $EXPECTED_ACCOUNT (awhugo)."
+  echo "Cambia de cuenta en la consola y vuelve a abrir CloudShell."; exit 1
+fi
 
 # 1) Zona de Route 53 (si existe, el certificado y el DNS se hacen solos)
 ZONE=$(aws route53 list-hosted-zones-by-name --dns-name "$DOMAIN" \
