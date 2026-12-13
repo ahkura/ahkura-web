@@ -75,6 +75,20 @@ else
 fi
 
 # ---------- 3) S3 + CloudFront + rol de despliegue ----------
+ST=$(aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].StackStatus" --output text 2>/dev/null || echo NONE)
+if [[ "$ST" == "ROLLBACK_COMPLETE" || "$ST" == "ROLLBACK_FAILED" ]]; then
+  echo "Borrando intento fallido anterior ($ST)..."
+  aws cloudformation delete-stack --stack-name "$STACK"
+  aws cloudformation wait stack-delete-complete --stack-name "$STACK"
+fi
+# Aviso si www/ahkura.com ya estan en otra distribucion de ESTA cuenta
+OTRA=$(aws cloudfront list-distributions --query "DistributionList.Items[?Aliases.Items && (contains(Aliases.Items, '${WWW}') || contains(Aliases.Items, '${DOMAIN}')) && Comment!='Sitio ${DOMAIN}'].[Id,DomainName]" --output text 2>/dev/null || true)
+if [[ -n "$OTRA" ]]; then
+  echo "ALTO: ${WWW} o ${DOMAIN} ya esta asignado a otra distribucion de CloudFront en esta cuenta:"
+  echo "  $OTRA"
+  echo "Quitale los 'Nombres de dominio alternativos' (CNAMEs) a esa distribucion y vuelve a correr el script."
+  exit 1
+fi
 echo "Creando S3 + CloudFront (5-10 min)..."
 aws cloudformation deploy \
   --stack-name "$STACK" \
@@ -82,7 +96,11 @@ aws cloudformation deploy \
   --capabilities CAPABILITY_NAMED_IAM \
   --no-fail-on-empty-changeset \
   --parameter-overrides DomainName="$DOMAIN" CanonicalHost="$WWW" \
-      CertificateArn="$CERT" GitHubRepo="$REPO" CreateOIDCProvider="$OIDC"
+      CertificateArn="$CERT" GitHubRepo="$REPO" CreateOIDCProvider="$OIDC" || {
+  echo; echo "FALLO. Causa:"
+  aws cloudformation describe-stack-events --stack-name "$STACK" \
+    --query "StackEvents[?contains(ResourceStatus,'FAILED')].[LogicalResourceId,ResourceStatusReason]" --output text | head -5
+  exit 1; }
 
 out() { aws cloudformation describe-stacks --stack-name "$STACK" \
   --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
