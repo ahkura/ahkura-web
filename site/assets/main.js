@@ -89,11 +89,3 @@ if (chat) {
   if (reduce) guion.forEach(([q, t]) => burbuja(q, t));
   else new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { correrDemo(); o.disconnect(); } }).observe(chat);
 }
-
-// Tiempo real de carga de esta página
-addEventListener("load", () => {
-  const nav = performance.getEntriesByType("navigation")[0];
-  const ms = nav ? Math.round(nav.loadEventStart || nav.domContentLoadedEventEnd) : 0;
-  const el = document.getElementById("lt");
-  if (el) el.textContent = ms ? `cargó en ${(ms / 1000).toFixed(2)} s` : "en tu navegador";
-});
