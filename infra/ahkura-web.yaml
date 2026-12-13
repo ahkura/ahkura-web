@@ -31,8 +31,23 @@ Parameters:
     AllowedValues: ["true", "false"]
     Description: "false si la cuenta ya tiene el proveedor token.actions.githubusercontent.com"
 
+  AsistenteModelo:
+    Type: String
+    Default: us.amazon.nova-lite-v1:0
+    Description: Modelo de Amazon Bedrock para el asistente IA
+  CrearAsistente:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Crear el asistente IA (Lambda + Bedrock + DynamoDB). Genera un costo variable pequeno.
+  AsistenteLimiteDia:
+    Type: Number
+    Default: 200
+    Description: Maximo de mensajes al dia (tope de costo)
+
 Conditions:
   MakeOIDC: !Equals [!Ref CreateOIDCProvider, "true"]
+  ConAsistente: !Equals [!Ref CrearAsistente, "true"]
 
 Resources:
   SiteBucket:
@@ -187,9 +202,115 @@ Resources:
               - Effect: Allow
                 Action: [s3:PutObject, s3:DeleteObject, s3:GetObject]
                 Resource: !Sub "${SiteBucket.Arn}/*"
+              - !If
+                - ConAsistente
+                - Effect: Allow
+                  Action: [lambda:UpdateFunctionCode, lambda:GetFunctionUrlConfig, lambda:GetFunction]
+                  Resource: !GetAtt AsistenteFuncion.Arn
+                - !Ref AWS::NoValue
               - Effect: Allow
                 Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
                 Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+
+  # ---------------- Asistente IA (Lambda + Bedrock + DynamoDB) ----------------
+  AsistenteTabla:
+    Condition: ConAsistente
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-asistente-limites"
+      BillingMode: PROVISIONED
+      ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 3 }
+      AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }]
+      TimeToLiveSpecification: { AttributeName: expira, Enabled: true }
+
+  AsistenteLogs:
+    Condition: ConAsistente
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-asistente"
+      RetentionInDays: 14
+
+  AsistenteRol:
+    Condition: ConAsistente
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: asistente
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [bedrock:InvokeModel]
+                Resource:
+                  - "arn:aws:bedrock:*::foundation-model/amazon.nova-*"
+                  - !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*"
+              - Effect: Allow
+                Action: [dynamodb:UpdateItem]
+                Resource: !GetAtt AsistenteTabla.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${AsistenteLogs.Arn}:*"
+
+  AsistenteFuncion:
+    Condition: ConAsistente
+    Type: AWS::Lambda::Function
+    DependsOn: AsistenteLogs
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-asistente"
+      Description: Asistente IA de www.ahkura.com (codigo se publica desde GitHub)
+      Runtime: python3.13
+      Handler: app.handler
+      Role: !GetAtt AsistenteRol.Arn
+      Timeout: 25
+      MemorySize: 256
+      Environment:
+        Variables:
+          MODEL_ID: !Ref AsistenteModelo
+          TABLE_NAME: !Ref AsistenteTabla
+          LIMITE_DIA: !Ref AsistenteLimiteDia
+          LIMITE_IP_HORA: "20"
+      Code:
+        ZipFile: |
+          import json
+          def handler(event, context):
+              return {"statusCode": 200, "body": json.dumps({"respuesta": "El asistente se esta instalando. Escribenos por WhatsApp."})}
+
+  AsistenteUrl:
+    Condition: ConAsistente
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt AsistenteFuncion.Arn
+      AuthType: NONE
+      Cors:
+        AllowOrigins: [!Sub "https://${CanonicalHost}", !Sub "https://${DomainName}"]
+        AllowMethods: [POST]
+        AllowHeaders: [content-type]
+        MaxAge: 3600
+
+  AsistentePermisoUrl:
+    Condition: ConAsistente
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref AsistenteFuncion
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  AsistentePermisoInvoke:
+    Condition: ConAsistente
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref AsistenteFuncion
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
 
 Outputs:
   BucketName:
@@ -200,3 +321,9 @@ Outputs:
     Value: !GetAtt Distribution.DomainName
   DeployRoleArn:
     Value: !GetAtt DeployRole.Arn
+  AsistenteFuncionNombre:
+    Condition: ConAsistente
+    Value: !Ref AsistenteFuncion
+  AsistenteEndpoint:
+    Condition: ConAsistente
+    Value: !GetAtt AsistenteUrl.FunctionUrl

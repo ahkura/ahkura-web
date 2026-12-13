@@ -4,7 +4,10 @@ const WHATSAPP = "529981070457";
 const MENSAJE = "Hola AHKURA, me interesa un proyecto para mi negocio.";
 // ===========================
 
-const waUrl = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(MENSAJE)}`;
+// Celular: abre la app directo. Computadora: abre WhatsApp Web directo (sin página intermedia).
+const esMovil = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+const waUrl = (esMovil ? "https://api.whatsapp.com/send" : "https://web.whatsapp.com/send")
+  + `?phone=${WHATSAPP}&text=${encodeURIComponent(MENSAJE)}`;
 document.querySelectorAll(".js-wa").forEach(a => {
   a.href = waUrl; a.target = "_blank"; a.rel = "noopener";
 });
@@ -89,3 +92,53 @@ if (chat) {
   if (reduce) guion.forEach(([q, t]) => burbuja(q, t));
   else new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { correrDemo(); o.disconnect(); } }).observe(chat);
 }
+
+// ====== Asistente IA (Lambda + Amazon Bedrock) ======
+(() => {
+  const URL_IA = window.AHKURA_ASISTENTE_URL;
+  if (!URL_IA) return;                       // sin backend publicado: no se muestra
+  const $ = id => document.getElementById(id);
+  const btn = $("iaBtn"), panel = $("iaPanel"), msgs = $("iaMsgs"), form = $("iaForm"), input = $("iaInput"), sug = $("iaSug");
+  const historial = [];
+  btn.hidden = false;
+
+  const esc = t => t.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const enlazar = t => esc(t)
+    .replace(/https?:\/\/[^\s)]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${/wa\.me|whatsapp/.test(u) ? "Escribir por WhatsApp" : u}</a>`)
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+
+  function burbujaIA(quien, texto) {
+    const d = document.createElement("div");
+    d.className = "msg " + (quien === "u" ? "u" : "b");
+    d.innerHTML = (quien === "u" ? "" : "<small>Asistente IA</small>") + (quien === "u" ? esc(texto) : enlazar(texto));
+    msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+    return d;
+  }
+  function abrir() {
+    panel.hidden = false; btn.hidden = true;
+    if (!msgs.children.length) burbujaIA("b", "¡Hola! 👋 Soy el asistente IA de AHKURA. Pregúntame sobre sitios web, asistentes con IA o sistemas para tu negocio.");
+    setTimeout(() => input.focus(), 50);
+  }
+  btn.onclick = abrir;
+  $("iaCerrar").onclick = () => { panel.hidden = true; btn.hidden = false; };
+
+  async function enviar(texto) {
+    texto = texto.trim(); if (!texto) return;
+    sug.hidden = true; input.value = ""; input.disabled = true;
+    burbujaIA("u", texto); historial.push({ rol: "usuario", texto });
+    const ty = document.createElement("div"); ty.className = "typing"; ty.innerHTML = "<i></i><i></i><i></i>";
+    msgs.appendChild(ty); msgs.scrollTop = msgs.scrollHeight;
+    let resp;
+    try {
+      const r = await fetch(URL_IA, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mensajes: historial.slice(-10) }) });
+      resp = (await r.json()).respuesta;
+    } catch { /* red */ }
+    ty.remove();
+    resp = resp || "No pude conectarme. Escríbenos por WhatsApp: " + waUrl;
+    burbujaIA("b", resp); historial.push({ rol: "asistente", texto: resp });
+    input.disabled = false; input.focus();
+  }
+  form.onsubmit = e => { e.preventDefault(); enviar(input.value); };
+  sug.querySelectorAll("button").forEach(b => b.onclick = () => enviar(b.textContent));
+})();

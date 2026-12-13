@@ -122,3 +122,28 @@ a.card{display:block}
 .cards.mini{grid-template-columns:repeat(3,1fr)}
 @media (max-width:860px){.cards.mini{grid-template-columns:1fr 1fr}}
 @media (max-width:560px){.cards.mini{grid-template-columns:1fr}}
+
+/* ---- asistente IA ---- */
+.ia-btn{position:fixed;right:92px;bottom:30px;z-index:20;display:flex;align-items:center;gap:8px;padding:12px 18px;border-radius:999px;border:1px solid rgba(56,189,248,.5);
+  background:rgba(11,20,38,.92);color:var(--tx);font:500 14px Inter,sans-serif;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 8px 30px rgba(56,189,248,.25)}
+.ia-btn:hover{border-color:var(--ac)}
+.ia-dot{width:8px;height:8px;border-radius:50%;background:linear-gradient(90deg,var(--ac),var(--ac2));box-shadow:0 0 10px var(--ac)}
+.ia-panel{position:fixed;right:22px;bottom:96px;z-index:30;width:min(380px,calc(100vw - 24px));height:min(560px,calc(100vh - 120px));display:flex;flex-direction:column;
+  background:#0b1426;border:1px solid var(--line);border-radius:20px;box-shadow:0 30px 80px rgba(0,0,0,.5);overflow:hidden}
+.ia-panel[hidden],.ia-btn[hidden]{display:none}
+.ia-panel header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);background:linear-gradient(135deg,rgba(56,189,248,.12),rgba(167,139,250,.12))}
+.ia-panel header b{display:block;font-family:"Space Grotesk",sans-serif}
+.ia-panel header small{color:var(--mut);font-size:12px;display:flex;align-items:center;gap:6px}
+.ia-panel header button{background:none;border:0;color:var(--mut);font-size:18px;cursor:pointer}
+.ia-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.ia-msgs .msg{max-width:88%;white-space:pre-wrap;word-wrap:break-word}
+.ia-msgs .msg.u{background:#1e3a5f}
+.ia-msgs a{color:var(--ac);text-decoration:underline}
+.ia-sug{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+.ia-sug button{font:13px Inter,sans-serif;color:var(--ac);background:transparent;border:1px solid rgba(56,189,248,.35);border-radius:999px;padding:6px 10px;cursor:pointer}
+#iaForm{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
+#iaForm input{flex:1;background:#111c33;border:1px solid var(--line);border-radius:999px;padding:10px 14px;color:var(--tx);font:14px Inter,sans-serif;outline:none}
+#iaForm input:focus{border-color:var(--ac)}
+#iaForm button{width:42px;border-radius:50%;border:0;background:linear-gradient(90deg,var(--ac),var(--ac2));color:#06101f;font-size:16px;cursor:pointer}
+@media (max-width:640px){.ia-btn{right:88px;bottom:28px;padding:10px 14px;font-size:13px}.ia-panel{right:12px;bottom:92px}}
+.ia-sug[hidden]{display:none}

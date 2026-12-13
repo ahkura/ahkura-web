@@ -13,6 +13,9 @@ WWW="www.${DOMAIN}"
 REPO="${REPO:-ahkura/ahkura-web}"
 STACK="${STACK:-ahkura-web}"
 EXPECTED_ACCOUNT="${EXPECTED_ACCOUNT:-846787856345}"   # cuenta personal AWShugo
+# Asistente IA: solo se crea si lo pides:  ASISTENTE=si bash infra/bootstrap.sh
+#   (para quitarlo despues:                ASISTENTE=no bash infra/bootstrap.sh)
+ASISTENTE="${ASISTENTE:-}"
 export AWS_DEFAULT_REGION="us-east-1"                  # obligatorio para CloudFront
 
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
@@ -91,6 +94,21 @@ if [[ -n "$OTRA" ]]; then
   echo "Quitale los 'Nombres de dominio alternativos' (CNAMEs) a esa distribucion y vuelve a correr el script."
   exit 1
 fi
+# Si no se indica, conserva lo que ya exista (no crea ni borra el asistente por accidente)
+if [[ -z "$ASISTENTE" ]]; then
+  if aws cloudformation describe-stack-resource --stack-name "$STACK" --logical-resource-id AsistenteFuncion >/dev/null 2>&1; then
+    ASISTENTE=si; else ASISTENTE=no; fi
+fi
+if [[ "$ASISTENTE" == "si" ]]; then
+  CON_IA=true
+  echo
+  echo "*** Asistente IA: ACTIVADO (Lambda + Bedrock Nova Lite + DynamoDB) ***"
+  echo "    Costo variable: ~0.02 centavos de dolar por mensaje; tope de 200 mensajes/dia."
+  echo "    Lambda, DynamoDB y logs entran en la capa gratuita."
+  read -r -p "    Confirmas crear/mantener el asistente IA? (s/n) " ok; [[ "$ok" == "s" ]] || exit 1
+else
+  CON_IA=false; echo "Asistente IA: no se crea (sin costo)."
+fi
 echo "Creando S3 + CloudFront (5-10 min)..."
 aws cloudformation deploy \
   --stack-name "$STACK" \
@@ -98,7 +116,7 @@ aws cloudformation deploy \
   --capabilities CAPABILITY_NAMED_IAM \
   --no-fail-on-empty-changeset \
   --parameter-overrides DomainName="$DOMAIN" CanonicalHost="$WWW" \
-      CertificateArn="$CERT" GitHubRepo="$REPO" CreateOIDCProvider="$OIDC" || {
+      CertificateArn="$CERT" GitHubRepo="$REPO" CreateOIDCProvider="$OIDC" CrearAsistente="$CON_IA" || {
   echo; echo "FALLO. Causa:"
   aws cloudformation describe-stack-events --stack-name "$STACK" \
     --query "StackEvents[?contains(ResourceStatus,'FAILED')].[LogicalResourceId,ResourceStatusReason]" --output text | head -5

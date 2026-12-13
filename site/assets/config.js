@@ -1,0 +1,1 @@
+window.AHKURA_ASISTENTE_URL = "";

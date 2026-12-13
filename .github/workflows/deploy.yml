@@ -1,10 +1,10 @@
 name: Publicar ahkura.com
-# Publica site/ en S3 + CloudFront (www.ahkura.com) en cada push a main
+# Publica site/ en S3 + CloudFront (www.ahkura.com) y el asistente IA (Lambda) en cada push a main
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/deploy.yml"]
+    paths: ["site/**", "asistente/**", ".github/workflows/deploy.yml"]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +14,9 @@ permissions:
 concurrency:
   group: deploy-ahkura
   cancel-in-progress: true
+
+env:
+  ASISTENTE_FN: ahkura-web-asistente
 
 jobs:
   deploy:
@@ -26,6 +29,24 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
+
+      - name: Publicar asistente IA (Lambda)
+        run: |
+          if aws lambda get-function --function-name "$ASISTENTE_FN" >/dev/null 2>&1; then
+            (cd asistente && zip -q -r ../asistente.zip .)
+            aws lambda update-function-code --function-name "$ASISTENTE_FN" \
+              --zip-file fileb://asistente.zip --query LastModified --output text
+            URL=$(aws lambda get-function-url-config --function-name "$ASISTENTE_FN" --query FunctionUrl --output text)
+          else
+            echo "Asistente aun no creado en AWS; el sitio se publica sin chat."
+            URL=""
+          fi
+          echo "window.AHKURA_ASISTENTE_URL = \"${URL}\";" > site/assets/config.js
+
+      - name: Versionar CSS/JS (evita cache viejo en navegadores)
+        run: |
+          V=${GITHUB_SHA::7}
+          find site -name "*.html" -exec sed -i -E "s#(/assets/[a-z0-9_-]+\.(css|js))\"#\1?v=${V}\"#g" {} +
 
       - name: Subir assets con cache largo
         run: |
@@ -46,4 +67,4 @@ jobs:
             --query 'Invalidation.Id' --output text
 
       - name: Resumen
-        run: echo "Publicado en https://ahkura.com (commit ${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Publicado en https://www.ahkura.com (commit ${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"
