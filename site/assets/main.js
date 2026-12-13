@@ -1,6 +1,6 @@
 // ====== CONFIGURACIÓN ======
 // Número de WhatsApp con lada de país, sin + ni espacios (ej. 5219981234567)
-const WHATSAPP = "529980000000";
+const WHATSAPP = "529981070457";
 const MENSAJE = "Hola AHKURA, me interesa un proyecto para mi negocio.";
 // ===========================
 
