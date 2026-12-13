@@ -67,7 +67,9 @@ fi
 echo "Certificado VALIDADO."
 
 # ---------- 2) Proveedor OIDC de GitHub ----------
-if aws iam get-open-id-connect-provider \
+if aws cloudformation describe-stack-resource --stack-name "$STACK" --logical-resource-id GitHubOIDC >/dev/null 2>&1; then
+  OIDC=true;  echo "Proveedor OIDC de GitHub: administrado por este stack"
+elif aws iam get-open-id-connect-provider \
      --open-id-connect-provider-arn "arn:aws:iam::${ACCOUNT}:oidc-provider/token.actions.githubusercontent.com" >/dev/null 2>&1; then
   OIDC=false; echo "Proveedor OIDC de GitHub: ya existe"
 else
